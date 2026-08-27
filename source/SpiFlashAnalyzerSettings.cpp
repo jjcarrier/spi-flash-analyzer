@@ -77,11 +77,11 @@ SpiFlashAnalyzerSettings::SpiFlashAnalyzerSettings()
     , mContinuousRead(0)
 {
     mChipSelectInterface.reset(new AnalyzerSettingInterfaceChannel());
-    mChipSelectInterface->SetTitleAndTooltip("CS", "Select Chip select line");
+    mChipSelectInterface->SetTitleAndTooltip("CS", "Select active-low chip select line");
     mChipSelectInterface->SetChannel(mChipSelect);
 
     mClockInterface.reset(new AnalyzerSettingInterfaceChannel());
-    mClockInterface->SetTitleAndTooltip("Clock", "Select Clock line");
+    mClockInterface->SetTitleAndTooltip("Clock", "Select clock line");
     mClockInterface->SetChannel(mClock);
 
     mMosiInterface.reset(new AnalyzerSettingInterfaceChannel());
@@ -124,15 +124,15 @@ SpiFlashAnalyzerSettings::SpiFlashAnalyzerSettings()
     mSpiModeInterface.reset(new AnalyzerSettingInterfaceNumberList());
     mSpiModeInterface->SetTitleAndTooltip("SPI Mode", "Select SPI mode");
     mSpiModeInterface->AddNumber(0xFF, "Auto", "");
-    mSpiModeInterface->AddNumber(0, "SPI Mode 0", "");
-    mSpiModeInterface->AddNumber(3, "SPI Mode 3", "");
+    mSpiModeInterface->AddNumber(0, "SPI Mode 0", "CPOL=0, CPHA=0");
+    mSpiModeInterface->AddNumber(3, "SPI Mode 3", "CPOL=1, CPHA=1");
     mSpiModeInterface->SetNumber(mSpiMode);
 
     mBusModeInterface.reset(new AnalyzerSettingInterfaceNumberList());
     mBusModeInterface->SetTitleAndTooltip("Start in", "Number of lines used for command transmission");
-    mBusModeInterface->AddNumber(1, "Single", "");
-    mBusModeInterface->AddNumber(2, "Dual", "");
-    mBusModeInterface->AddNumber(4, "Quad", "");
+    mBusModeInterface->AddNumber(1, "Enhanced-SPI Mode", "");
+    mBusModeInterface->AddNumber(2, "Dual-SPI Mode (DPI)", "");
+    mBusModeInterface->AddNumber(4, "Quad-SPI Mode (QPI)", "");
     mBusModeInterface->SetNumber(mBusMode);
 
     mContinuousReadInterface.reset(new AnalyzerSettingInterfaceNumberList());

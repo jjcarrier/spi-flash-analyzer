@@ -66,7 +66,7 @@ SpiFlashAnalyzerSettings::SpiFlashAnalyzerSettings()
     , mMiso(UNDEFINED_CHANNEL)
     , mD2(UNDEFINED_CHANNEL)
     , mD3(UNDEFINED_CHANNEL)
-    , mManufacturer(0)
+    , mManufacturer(SPI_FLASH_CMDSET_COMMON)
     , mAddressLength(SPI_FLASH_ADDR_BITS_24)
     , mSpiMode(SPI_FLASH_CMD_NOT_SET)
     , mBusMode(1)
@@ -242,7 +242,7 @@ bool SpiFlashAnalyzerSettings::SetSettingsFromInterfaces()
 
 void SpiFlashAnalyzerSettings::UpdateInterfacesFromSettings()
 {
-    mManufacturer   = GetValidListValue(mManufacturerInterface.get(), mManufacturer, 0);
+    mManufacturer   = GetValidListValue(mManufacturerInterface.get(), mManufacturer, SPI_FLASH_CMDSET_COMMON);
     mAddressLength  = GetValidListValue(mAddressLengthInterface.get(), mAddressLength, SPI_FLASH_ADDR_BITS_24);
     mSpiMode        = GetValidListValue(mSpiModeInterface.get(), mSpiMode, SPI_FLASH_CMD_NOT_SET);
     mBusMode        = GetValidListValue(mBusModeInterface.get(), mBusMode, 1);

@@ -44,6 +44,8 @@ enum FrameType
     FT_OUT_REG,
 };
 
+constexpr U8 SPI_FLASH_JEDEC_ID_FLAG = 1u << 0;
+
 class SpiFlashAnalyzer;
 class SpiFlashAnalyzerSettings;
 struct RegisterData;

@@ -171,7 +171,9 @@ void SpiFlashAnalyzer::AddFrame(U64 start, U64 end, U64 d1, U64 d2, U8 type, U8 
         if (mContinuousReadCmd != nullptr)
         {
             valid        = true;
-            mCommandName = "QRIO";
+            mCommandName = mContinuousReadCmd->mNames.mCommon
+                               ? mContinuousReadCmd->mNames[0]
+                               : "QRIO";
             v2.AddString("Command", mCommand.c_str());
         }
         else if (mCommandValid)
@@ -214,8 +216,10 @@ void SpiFlashAnalyzer::AddFrame(U64 start, U64 end, U64 d1, U64 d2, U8 type, U8 
         if (valid)
         {
             // Filter RDSR and WREN based on settings
-            if ((mCommandName == "RDSR" && !mSettings->mIncludeRDSR) ||
-                (mCommandName == "WREN" && !mSettings->mIncludeWREN))
+            if ((((mCommandName == "RDSR") ||
+                  ((mSettings->mManufacturer == SPI_FLASH_CMDSET_COMMON) && (mCommandName == "RDSR1"))) &&
+                 !mSettings->mIncludeRDSR) ||
+                ((mCommandName == "WREN") && !mSettings->mIncludeWREN))
             {
                 break;
             }
@@ -310,6 +314,7 @@ void SpiFlashAnalyzer::AddFrame(U64 start, U64 end, U64 d1, U64 d2, U8 type, U8 
 #endif
 }
 
+// TODO figure out what to do with this. This is dangerous for multi-instance.
 // TODO: Remove this once there is no going back in time
 U64 pos;
 
@@ -780,8 +785,8 @@ void SpiFlashAnalyzer::AnalyzeCommandBits()
 
             if (cmd.data->mAddressBits)
             {
-                U32 addressLength = (cmd.data->mAddressBits != SPI_FLASH_ADDR_NOT_SET) ? cmd.data->mAddressBits :
-                                                                                         mSettings->mAddressLength;
+                U32 addressLength = (cmd.data->mAddressBits != SPI_FLASH_ADDR_ADAPT) ? cmd.data->mAddressBits :
+                                                                                       mSettings->mAddressLength;
 
                 addr = 0;
 
@@ -804,7 +809,11 @@ void SpiFlashAnalyzer::AnalyzeCommandBits()
 
                 m = U8(val);
 
-                mContinuousReadCmd = ((m & 0x30) == 0x20) ? cmd.data : nullptr;
+                const bool validMode = cmd.data->mContinuousReadModeMask
+                                           ? ((m & cmd.data->mContinuousReadModeMask) ==
+                                              cmd.data->mContinuousReadModeValue)
+                                           : ((m & 0x30) == 0x20);
+                mContinuousReadCmd = validMode ? cmd.data : nullptr;
                 AddFrame(start, end, val, 0, FT_M, 0);
             }
 
@@ -861,7 +870,8 @@ void SpiFlashAnalyzer::AnalyzeCommandBits()
                     {
                         // Pack the per-command byte offset into mData1
                         U64 packed = (U64(mInOutOffset) << 8) | U64(val);
-                        AddFrame(start, end, 0, packed, FT_IN_BYTE, 0);
+                        AddFrame(start, end, 0, packed, FT_IN_BYTE,
+                                 cmd.data->mCode == SPI_FLASH_CMD_READ_JEDEC_ID ? SPI_FLASH_JEDEC_ID_FLAG : 0);
                         cmdExtra++;
                         ++mInOutOffset;
                     }

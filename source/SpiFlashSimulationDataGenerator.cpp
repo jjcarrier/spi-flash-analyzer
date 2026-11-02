@@ -34,6 +34,9 @@
 
 namespace
 {
+constexpr uint8_t kSetBurstWithWrapOpcode = 0x77;
+constexpr int kSetBurstWithWrapPayloadBytes = 1;
+
 BusMode NormalizeBusMode(int mode)
 {
     switch (mode)
@@ -309,15 +312,19 @@ void SpiFlashSimulationDataGenerator::GenerateCommandBits(SpiFlash &flash, const
     // for continuous read mode command generate M bits
     if (cmd->mContinuousRead)
     {
-        // 3/4 times stay in continuous read mode
-        if (rand() % 4)
+        U8 modeByte;
+        if (cmd->mContinuousReadModeMask)
         {
-            GenerateByte(0xAF, bits, curBusMode, dataIn);
+            const U8 variableMask = U8(~cmd->mContinuousReadModeMask);
+            modeByte = U8(cmd->mContinuousReadModeValue |
+                          (U8(rand()) & variableMask));
         }
         else
         {
-            GenerateByte(0xFF, bits, curBusMode, dataIn);
+            // 3/4 times stay in continuous read mode
+            modeByte = (rand() % 4) ? 0xAF : 0xFF;
         }
+        GenerateByte(modeByte, bits, curBusMode, dataIn);
     }
 
     // Add some dummy bytes if needed
@@ -367,6 +374,12 @@ void SpiFlashSimulationDataGenerator::GenerateCommandBits(SpiFlash &flash, const
     default:
         // Commands does not have any additional data
         n = 0;
+    }
+
+    if (cmd->GetCode() == kSetBurstWithWrapOpcode &&
+        cmd->mCmdKind == KIND_OTHER && cmd->mCmdOp == OP_WRITE)
+    {
+        n = kSetBurstWithWrapPayloadBytes;
     }
 
     // Generate data

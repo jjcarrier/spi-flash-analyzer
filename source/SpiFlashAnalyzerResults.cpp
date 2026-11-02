@@ -35,6 +35,17 @@
 #include "SpiFlash.h"
 #include "SpiFlashConstants.h"
 
+static bool GetJedecDensityMbits(U8 density_code, U32& density_mbits)
+{
+    if (density_code < 17 || density_code >= 49)
+    {
+        return false;
+    }
+
+    density_mbits = U32(1) << (density_code - 17);
+    return true;
+}
+
 SpiFlashAnalyzerResults::SpiFlashAnalyzerResults(SpiFlashAnalyzer *analyzer, SpiFlashAnalyzerSettings *settings)
     : AnalyzerResults(), mSettings(settings), mAnalyzer(analyzer)
 {
@@ -64,6 +75,7 @@ static std::string RegisterString(const RegisterData *reg, U64 val, bool full = 
     {
         const BitField &bitField = reg->at(i);
         U32 bitsValue            = bitField.GetValue(val);
+        // TODO consider respecting DisplayBase display_base
         if (bitsValue || full)
         {
             s << (s.tellp() ? " " : "") << bitField.mFieldName << "=" << std::hex << bitsValue;
@@ -468,6 +480,23 @@ void SpiFlashAnalyzerResults::GenerateBubbleText(U64 frame_index, Channel &chann
                                          SPI_FLASH_OFFSETSTR_BUF_SIZE);
         AddResultString(number_str);
         AddResultString(number_str, " [Byte ", offset_str, "]");
+
+        if (frame.mType == FT_IN_BYTE && (frame.mFlags & SPI_FLASH_JEDEC_ID_FLAG))
+        {
+            if (offset == 0)
+            {
+                const char* manufacturer_name = GetJedecManufacturerName(miso);
+                AddResultString("Manufacturer: ", manufacturer_name ? manufacturer_name : "Unknown");
+            }
+            else if (offset == 2)
+            {
+                U32 density_mbits = 0;
+                if (GetJedecDensityMbits(miso, density_mbits))
+                {
+                    AddResult("Memory Density: " + std::to_string(density_mbits) + " Mbits");
+                }
+            }
+        }
     }
     else if (frame.mType == FT_DUMMY && channel == mSettings->mMosi)
     {

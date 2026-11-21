@@ -36,14 +36,40 @@
 
 class SpiFlashAnalyzerSettings;
 
+struct SpiFlashSimulationResponse
+{
+    uint8_t mCode;
+    uint32_t mAddressMask;
+    uint32_t mAddressValue;
+    const uint8_t* mData;
+    uint8_t mDataLength;
+};
+
 class SpiFlashSimulationDataGenerator
 {
     // Bit sequence generated for command
     std::vector<U8> mPendingBits;
     // Current index in mPendingBits sequence
     size_t mPendingBitsIx;
+    SpiFlash mFlash;
+    uint32_t mRandomState;
+    struct SequenceStep
+    {
+        const SpiCmdData* mCommand;
+        bool mSuppressInstruction = false;
+    };
+    std::vector<SequenceStep> mStartupSequence;
+    std::vector<SequenceStep> mLoopSequence;
+    size_t mSequenceIndex;
+    bool mStartupComplete;
+    bool mSimulationReady;
+    DummyPhaseState mDummyState;
+    uint8_t mMicronEvcr;
+    uint16_t mMicronNvcr;
 
     void GenerateNext();
+    uint32_t NextRandom();
+    void GenerateDoubleTransfer(U8 lines, std::vector<U8>& bits, bool edgeDriven);
 
     void SetBit(SimulationChannelDescriptor *channel, U8 high)
     {
@@ -56,6 +82,7 @@ class SpiFlashSimulationDataGenerator
     void SetSpiMode(SpiMode mode);
     uint8_t IdleClockState() const;
     uint8_t Delay(uint8_t halfClocks);
+    const SpiFlashSimulationResponse* GetSimulationResponse(uint8_t code, U32& address) const;
 
 public:
     SpiFlashSimulationDataGenerator();
@@ -65,15 +92,17 @@ public:
     U32 GenerateSimulationData(U64 newest_sample_requested,
                                U32 sample_rate,
                                SimulationChannelDescriptor **simulation_channel);
-    void GenerateByte(U8 b, std::vector<U8> &bits, BusMode busMode, bool dataIn);
+    void GenerateByte(U8 b, std::vector<U8> &bits, BusMode busMode, bool dataIn,
+                      bool dtr = false, bool edgeDriven = false);
     void GenerateCommandBits(SpiFlash &flash, const SpiCmdData *cmd, std::vector<U8> &bits);
-    void GenerateRandomCommandBits(SpiFlash &flash, std::vector<U8> &bits);
+    const SpiCmdData* GenerateSequenceCommandBits(SpiFlash &flash, std::vector<U8> &bits);
 
 protected:
     ClockGenerator mClockGenerator;
     SpiFlashAnalyzerSettings *mSettings;
     U32 mSimulationSampleRateHz;
     SpiMode mSpiMode;
+    bool mResetEnabled;
 
 protected:
     SimulationChannelDescriptorGroup mSimulationChannels;

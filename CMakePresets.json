@@ -2,7 +2,7 @@
   "version": 3,
   "cmakeMinimumRequired": {
     "major": 3,
-    "minor": 19,
+    "minor": 21,
     "patch": 0
   },
   "configurePresets": [
@@ -28,10 +28,10 @@
     },
     {
       "name": "ninja-windows-debug",
-      "displayName": "Ninja Debug (MSVC)",
+      "displayName": "Ninja (Windows)",
       "generator": "Ninja",
       "description": "Use Ninja generator with MSVC for Debug build.",
-      "binaryDir": "${sourceDir}/build/ninja-windows-debug",
+      "binaryDir": "${sourceDir}/build/windows/debug",
       "architecture": {
         "value": "x64",
         "strategy": "external"
@@ -48,10 +48,10 @@
     },
     {
       "name": "ninja-windows-release",
-      "displayName": "Ninja Release (MSVC)",
+      "displayName": "Ninja (Windows)",
       "generator": "Ninja",
       "description": "Use Ninja generator with MSVC for Release build.",
-      "binaryDir": "${sourceDir}/build/ninja-windows-release",
+      "binaryDir": "${sourceDir}/build/windows/release",
       "architecture": {
         "value": "x64",
         "strategy": "external"
@@ -71,8 +71,19 @@
       "displayName": "Ninja (Linux)",
       "generator": "Ninja",
       "description": "Use Ninja generator for Linux/WSL builds.",
-      "binaryDir": "${sourceDir}/build",
+      "binaryDir": "${sourceDir}/build/linux/release",
       "cacheVariables": {
+        "CMAKE_EXPORT_COMPILE_COMMANDS": "ON"
+      }
+    },
+    {
+      "name": "ninja-macos-release",
+      "displayName": "Ninja (macOS)",
+      "generator": "Ninja",
+      "description": "Use Ninja generator for macOS builds.",
+      "binaryDir": "${sourceDir}/build/macos/release",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
         "CMAKE_EXPORT_COMPILE_COMMANDS": "ON"
       }
     }
@@ -97,6 +108,10 @@
     {
       "name": "ninja-linux-release",
       "configurePreset": "ninja-linux-release"
+    },
+    {
+      "name": "ninja-macos-release",
+      "configurePreset": "ninja-macos-release"
     }
   ]
 }

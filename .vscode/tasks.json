@@ -13,6 +13,36 @@
 			"detail": "CMake template build task"
 		},
 		{
+			"type": "shell",
+			"label": "Build (windows)",
+			"command": "cmake --preset ninja-windows-release && cmake --build --preset ninja-windows-release --parallel",
+			"group": "build",
+			"problemMatcher": [
+				"$gcc"
+			],
+			"detail": "Configures and builds the windows plugin for the host architecture."
+		},
+		{
+			"type": "shell",
+			"label": "Build (macOS)",
+			"command": "cmake --preset ninja-macos-release && cmake --build --preset ninja-macos-release --parallel",
+			"group": "build",
+			"problemMatcher": [
+				"$gcc"
+			],
+			"detail": "Configures and builds the macOS plugin for the host architecture."
+		},
+		{
+			"type": "shell",
+			"label": "Build (linux)",
+			"command": "cmake --preset ninja-linux-release && cmake --build --preset ninja-linux-release --parallel",
+			"group": "build",
+			"problemMatcher": [
+				"$gcc"
+			],
+			"detail": "Configures and builds the linux plugin for the host architecture."
+		},
+		{
 			"label": "Build Visual Studio Project (Debug x64)",
 			"type": "shell",
 			"command": "msbuild",

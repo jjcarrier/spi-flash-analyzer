@@ -1,6 +1,8 @@
 # SPI Flash Analyzer Plugin
 
-A SPI Flash Analyzer Plugin for Saleae Logic software.
+A SPI Flash Analyzer Plugin for Saleae Logic software. This plugin primarily
+focuses on the 25-series interface of memories; though other similar interfaces
+may be supported.
 
 > [!NOTE]
 > The lookup tables are undergoing a complete review and rework to help improve
@@ -11,33 +13,41 @@ A SPI Flash Analyzer Plugin for Saleae Logic software.
 
 ## Features
 
-- [X] Support single, dual, and quad-line SPI mode
-- [X] Support QPI mode (command sent over 4-lanes)
-- [X] Support DPI mode (command sent over 2-lanes)
-- [ ] Support DTR mode
-- [ ] Support 4-byte addressing command-sets (for ICs supporting with more than 128Mb of storage)
-- [X] Handles dynamic changing between SPI and QPI mode based on commands
-- [X] Decodes status register bit fields
-- [X] SPI0 and SPI3 mode
-- [X] Continuous read mode handling
-- [X] FrameV2 format supported
-- [X] Support raw read/write data dump to tabular text
+- [X] Supports single, dual, and quad-line SPI mode
+- [X] Supports QPI mode (command sent over 4-lanes)
+- [X] Supports DPI mode (command sent over 2-lanes)
+- [X] Supports DTR/DDR sampling (for select command sets)
+- [ ] Supports 4-byte addressing command-sets (for ICs supporting more than 128Mb of storage)
+- [X] Supports a common-names setting to reduce friction in debugging a common driver supporting multiple manufacturers
+- [X] Supports dynamic changing between SPI and QPI mode based on commands
+- [ ] Supports full flexibility of dummy-cycle (currently, only partial supported, via run-time monitoring)
+- [X] Supports status register bit field decoding
+- [X] Supports SPI0 and SPI3 mode
+- [X] Supports continuous read mode
+- [X] Supports FrameV2 format, allowing for HLA (High Level Analyzer) support
+- [X] Supports raw read/write data dump to tabular text
 
 The following manufacturers command sets are supported:
-  - Winbond
-  - Macronix
-  - Renesas
-  - GigaDevice
-  - Adesto
-  - Microchip
-  - Micron
-  - Cypress
-  - Issi
-  - Fujitsu
+
+- `AS25 (Alliance Memory)` (ex. AS25F1128MQ)
+- `MB85 (Fujitsu FRAM)` (ex. MB85RS64V/MB85RS4MT)
+- `GD25 (GigaDevice)` (ex. GD25R128E)
+- `S25 (Infineon/Spansion)` (ex. S25FL128S)
+- `IS25 (ISSI)` (ex. IS25WJ128F)
+- `MX25 (Macronix)` (ex. MX25L12833F)
+- `MC25 (Microchip/STMicro)` (ex. MC25VF128)
+- `MT25 (Micron/STMicro)` (ex. MT25QL128ABB)
+- `AT25 (Renesas/Atmel)` (ex. AT25SF128A)
+- `W25 (Winbond/Nexcom)` (ex. W25Q128JV)
 
 Capture showing JEDEC ID
 
 ![JEDEC ID](./img/jedec_id.png)
+
+Manufacturer names are looked up from the first byte for the IDs represented
+by the command-set constants. Labels may include flash-vendor aliases as well
+as JEP106AJ first-bank names, and do not depend on the selected command set.
+Continuation codes and unlisted IDs are shown as unknown.
 
 Capture showing Quad Read I/O
 
@@ -61,22 +71,17 @@ Settings
   entires that overlap in time. The current chip select behavior breaks this rule
   and as a result causes some graphical anomalies in the rendering of the
   bubble-text. The primary observable issue is that some bubble text may not
-  expand out to their more detailed representations. To resolve this a setting
+  expand out to their more detailed representations. To resolve this, a setting
   is added to enable/disable the command-summary feature that uses the
   chip-select line to provide a basic overview of the transaction. This feature
   is disabled by default.
-- Rerunning the analyzer seems to generate an extra terminal output row for the
-  final line. This may manifest itself in other locations. This issue has not
-  been investigated in great detail yet to know if this is an issue of the
-  Logic software itself or the plugin.
-- The plugin makes use of at least one global variable which may result in
-  abnormal behavior in multi-instance usage.
-- Dummy bits are likely not handled correctly in some use-cases. Some modes
-  may depend on a settings register to determine correct dummy-cycle setting,
-  some commands depend on SPI/DPI/QPI modes, others may depend on communication
-  frequency. It is likely the plugin will require additional user-settings to
-  provide required flexibility for initial state and then monitor for changes at
-  run time.
+- Rerunning the analyzer seems to (on occasion) generate an extra terminal
+  output row for the final line. This may manifest itself in other locations.
+  This issue has not been investigated in great detail yet to know if this is an
+  issue of the Logic software itself or the plugin.
+- While dummy cycles are now handled with some measure of runtime monitoring of
+  related parameters. The plugin still lacks generic settings for defining the
+  startup state to assume at the beginning of a capture.
 
 ## Bug Reporting & Feature Requests
 

@@ -70,11 +70,12 @@ SpiFlashAnalyzerSettings::SpiFlashAnalyzerSettings()
     , mAddressLength(SPI_FLASH_ADDR_BITS_24)
     , mSpiMode(SPI_FLASH_CMD_NOT_SET)
     , mBusMode(1)
+    , mContinuousRead(0)
+    , mUseCommonNames(false)
     , mEnableSampleMarkers(false)
     , mEnableCommandSummary(false)
     , mIncludeWREN(true)
     , mIncludeRDSR(true)
-    , mContinuousRead(0)
 {
     mChipSelectInterface.reset(new AnalyzerSettingInterfaceChannel());
     mChipSelectInterface->SetTitleAndTooltip("CS", "Select active-low chip select line");
@@ -155,6 +156,10 @@ SpiFlashAnalyzerSettings::SpiFlashAnalyzerSettings()
     }
     mContinuousReadInterface->SetNumber(0);
 
+    mUseCommonNamesInterface.reset(new AnalyzerSettingInterfaceBool());
+    mUseCommonNamesInterface->SetCheckBoxText("Use common names");
+    mUseCommonNamesInterface->SetValue(mUseCommonNames);
+
     mEnableSampleMarkersInterface.reset(new AnalyzerSettingInterfaceBool());
     mEnableSampleMarkersInterface->SetCheckBoxText("Show sample-point markers");
     mEnableSampleMarkersInterface->SetValue(mEnableSampleMarkers);
@@ -185,6 +190,7 @@ SpiFlashAnalyzerSettings::SpiFlashAnalyzerSettings()
     AddInterface(mSpiModeInterface.get());
     AddInterface(mBusModeInterface.get());
     AddInterface(mContinuousReadInterface.get());
+    AddInterface(mUseCommonNamesInterface.get());
     AddInterface(mEnableSampleMarkersInterface.get());
     AddInterface(mEnableCommandSummaryInterface.get());
     AddInterface(mIncludeWRENInterface.get());
@@ -215,6 +221,7 @@ bool SpiFlashAnalyzerSettings::SetSettingsFromInterfaces()
     mSpiMode        = U32(mSpiModeInterface->GetNumber());
     mBusMode        = U32(mBusModeInterface->GetNumber());
     mContinuousRead = U32(mContinuousReadInterface->GetNumber());
+    mUseCommonNames = mUseCommonNamesInterface->GetValue();
     mChipSelect     = mChipSelectInterface->GetChannel();
     mClock          = mClockInterface->GetChannel();
     mMosi           = mMosiInterface->GetChannel();
@@ -253,6 +260,7 @@ void SpiFlashAnalyzerSettings::UpdateInterfacesFromSettings()
     mSpiModeInterface->SetNumber(mSpiMode);
     mBusModeInterface->SetNumber(mBusMode);
     mContinuousReadInterface->SetNumber(mContinuousRead);
+    mUseCommonNamesInterface->SetValue(mUseCommonNames);
     mChipSelectInterface->SetChannel(mChipSelect);
     mClockInterface->SetChannel(mClock);
     mMosiInterface->SetChannel(mMosi);
@@ -285,6 +293,8 @@ void SpiFlashAnalyzerSettings::LoadSettings(const char *settings)
     text_archive >> mIncludeRDSR;
     text_archive >> mEnableSampleMarkers;
     text_archive >> mEnableCommandSummary;
+    mUseCommonNames = false;
+    text_archive >> mUseCommonNames;
 
     ClearChannels();
     AddChannel(mChipSelect, "Chip Select", true);
@@ -317,6 +327,7 @@ const char *SpiFlashAnalyzerSettings::SaveSettings()
     text_archive << mIncludeRDSR;
     text_archive << mEnableSampleMarkers;
     text_archive << mEnableCommandSummary;
+    text_archive << mUseCommonNames;
 
     return SetReturnString(text_archive.GetString());
 }

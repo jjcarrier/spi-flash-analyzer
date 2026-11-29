@@ -52,6 +52,7 @@ public:
     U32 mSpiMode;
     U32 mBusMode;
     U32 mContinuousRead;
+    bool mUseCommonNames;
 
     // V2 Frame Filtering Options
     bool mEnableSampleMarkers;
@@ -78,6 +79,7 @@ protected:
     std::unique_ptr<AnalyzerSettingInterfaceBool> mEnableCommandSummaryInterface;
     std::unique_ptr<AnalyzerSettingInterfaceBool> mIncludeWRENInterface;
     std::unique_ptr<AnalyzerSettingInterfaceBool> mIncludeRDSRInterface;
+    std::unique_ptr<AnalyzerSettingInterfaceBool> mUseCommonNamesInterface;
 };
 
 #endif // SPI_FLASH_ANALYZER_SETTINGS

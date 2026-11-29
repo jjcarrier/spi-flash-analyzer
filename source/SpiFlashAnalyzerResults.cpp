@@ -339,9 +339,9 @@ void SpiFlashAnalyzerResults::GenerateBubbleText(U64 frame_index, Channel &chann
         if (U64(cmd) > SPI_FLASH_INVALID_CMD)
         {
             const char *s[4] = { 0 };
-            for (size_t i = 0; i < cmd->NameCount(); ++i)
+            for (size_t i = 0; i < cmd->NameCount(mSettings->mUseCommonNames); ++i)
             {
-                AddResultString(cmd->mNames[i]);
+                AddResultString(cmd->mNames.Select(mSettings->mUseCommonNames)[i]);
             }
 
             if (cmd->mAddressBits)
@@ -363,7 +363,7 @@ void SpiFlashAnalyzerResults::GenerateBubbleText(U64 frame_index, Channel &chann
                                                  SPI_FLASH_NUMSTR_BUF_SIZE);
             }
             // Add longest name with address and byte count if present
-            AddResultString(cmd->LastName(), s[0], s[1], s[2], s[3]);
+            AddResultString(cmd->LastName(mSettings->mUseCommonNames), s[0], s[1], s[2], s[3]);
         }
         else
         {
@@ -409,11 +409,11 @@ void SpiFlashAnalyzerResults::GenerateBubbleText(U64 frame_index, Channel &chann
                                              SPI_FLASH_CMD_BITS,
                                              number_str,
                                              SPI_FLASH_NUMSTR_BUF_SIZE);
-            for (size_t i = 0; i < cmd->NameCount(); ++i)
+            for (size_t i = 0; i < cmd->NameCount(mSettings->mUseCommonNames); ++i)
             {
-                AddResultString(cmd->mNames[i]);
+                AddResultString(cmd->mNames.Select(mSettings->mUseCommonNames)[i]);
             }
-            AddResultString(cmd->LastName(), " [", number_str, "]");
+            AddResultString(cmd->LastName(mSettings->mUseCommonNames), " [", number_str, "]");
         }
     }
     else if (frame.mType == FT_OUT_ADDR24 && channel == mSettings->mMosi)

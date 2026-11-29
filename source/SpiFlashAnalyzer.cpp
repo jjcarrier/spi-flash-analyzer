@@ -44,8 +44,9 @@ SpiFlashAnalyzer::SpiFlashAnalyzer()
     : Analyzer2()
     , mSettings(new SpiFlashAnalyzerSettings())
     , mSimulationInitialized(false)
-    , mCachedClockCount(0)
     , mCachedClocks{}
+    , mCachedClockCount(0)
+    , mAdvancedAbsPos(0)
     , mChipSelect(nullptr)
     , mClock(nullptr)
     , mClockIdleState(BIT_LOW)
@@ -171,9 +172,13 @@ void SpiFlashAnalyzer::AddFrame(U64 start, U64 end, U64 d1, U64 d2, U8 type, U8 
         if (mContinuousReadCmd != nullptr)
         {
             valid        = true;
-            mCommandName = mContinuousReadCmd->mNames.mCommon
-                               ? mContinuousReadCmd->mNames[0]
-                               : "QRIO";
+            mCommandName = mSettings->mUseCommonNames
+                               ? (mContinuousReadCmd->NamesEmpty(true)
+                                      ? "Unknown"
+                                      : mContinuousReadCmd->mNames.Select(true)[0])
+                               : (mContinuousReadCmd->mNames.mCommon && !mContinuousReadCmd->mNames.mHasVendorNames
+                                      ? mContinuousReadCmd->mNames[0]
+                                      : "QRIO");
             v2.AddString("Command", mCommand.c_str());
         }
         else if (mCommandValid)
@@ -215,11 +220,8 @@ void SpiFlashAnalyzer::AddFrame(U64 start, U64 end, U64 d1, U64 d2, U8 type, U8 
 
         if (valid)
         {
-            // Filter RDSR and WREN based on settings
-            if ((((mCommandName == "RDSR") ||
-                  ((mSettings->mManufacturer == SPI_FLASH_CMDSET_COMMON) && (mCommandName == "RDSR1"))) &&
-                 !mSettings->mIncludeRDSR) ||
-                ((mCommandName == "WREN") && !mSettings->mIncludeWREN))
+            if (((mCommandCode == SPI_FLASH_CMD_READ_STATUS_REG) && !mSettings->mIncludeRDSR) ||
+                ((mCommandCode == SPI_FLASH_CMD_WRITE_ENABLE) && !mSettings->mIncludeWREN))
             {
                 break;
             }
@@ -229,9 +231,12 @@ void SpiFlashAnalyzer::AddFrame(U64 start, U64 end, U64 d1, U64 d2, U8 type, U8 
         break;
     }
     case FT_CMD_BYTE: {
-        std::string out_value         = to_hex(U8(d1));
-        const SpiCmdData *commandData = spiFlash.GetCommand(mCurrentBusMode, U8(d1));
-        mCommandName  = (commandData && !commandData->NamesEmpty()) ? commandData->mNames[0] : "Unknown";
+        mCommandCode = U8(d1);
+        std::string out_value         = to_hex(mCommandCode);
+        const SpiCmdData *commandData = spiFlash.GetCommand(mCurrentBusMode, mCommandCode);
+        mCommandName = (commandData && !commandData->NamesEmpty(mSettings->mUseCommonNames))
+                           ? commandData->mNames.Select(mSettings->mUseCommonNames)[0]
+                           : "Unknown";
         mCommand      = out_value;
         mCommandValid = true;
         mData         = "";
@@ -314,13 +319,11 @@ void SpiFlashAnalyzer::AddFrame(U64 start, U64 end, U64 d1, U64 d2, U8 type, U8 
 #endif
 }
 
-// TODO figure out what to do with this. This is dangerous for multi-instance.
-// TODO: Remove this once there is no going back in time
-U64 pos;
-
 void SpiFlashAnalyzer::Setup()
 {
     mContinuousReadCmd = nullptr;
+    mResetEnabled      = false;
+    mDummyState        = DummyPhaseState{};
     mChipSelect        = GetAnalyzerChannelData(mSettings->mChipSelect);
     mClock             = GetAnalyzerChannelData(mSettings->mClock);
     mMosi              = GetAnalyzerChannelData(mSettings->mMosi);
@@ -330,7 +333,7 @@ void SpiFlashAnalyzer::Setup()
     mClockIdleState    = (mSettings->mSpiMode == SPI_MODE0) ? BIT_LOW : BIT_HIGH;
     mDefaultBusMode    = BusMode(mSettings->mBusMode);
     mCurrentBusMode    = mDefaultBusMode;
-    // Continues read mode selected as starting point
+    // Continuous read mode selected as starting point
     U8 manufacturer      = (U8)(mSettings->mContinuousRead >> 8);
     U8 code              = (U8)mSettings->mContinuousRead;
     const CmdSet *cmdSet = spiFlash.GetCommandSet(manufacturer);
@@ -340,11 +343,14 @@ void SpiFlashAnalyzer::Setup()
         if (cmd != NULL)
         {
             mContinuousReadCmd = cmd;
-            mCurrentBusMode    = BusMode(cmd->mDataMode);
+            if (cmd->mDataMode)
+            {
+                mCurrentBusMode = BusMode(cmd->mDataMode);
+            }
         }
     }
     mCachedClockCount = 0;
-    pos               = 0;
+    mAdvancedAbsPos = 0;
 
     // Initialize FT_IN_OUT offset counter for upcoming commands
     mInOutOffset = 0;
@@ -352,11 +358,11 @@ void SpiFlashAnalyzer::Setup()
 
 void SpiFlashAnalyzer::AdvanceDataToAbsPosition(U64 AbsolutePosition)
 {
-    if (pos > AbsolutePosition)
+    if (mAdvancedAbsPos > AbsolutePosition)
     {
         return;
     }
-    pos = AbsolutePosition;
+    mAdvancedAbsPos = AbsolutePosition;
     if (mMosi)
     {
         mMosi->AdvanceToAbsPosition(AbsolutePosition);
@@ -621,23 +627,40 @@ void SpiFlashAnalyzer::AddMosiMisoSampleMarkers(U64 sample)
     }
 }
 
-int SpiFlashAnalyzer::ExtractBits(U64 &start, U64 &end, U32 &val, U8 neededBits)
+int SpiFlashAnalyzer::ExtractBits(U64 &start, U64 &end, U32 &val, U8 neededBits,
+                                  bool dtr, bool sampleBetweenEdges)
 {
     BusMode mode = mCurrentBusMode;
     U8 bitCount  = 0;
     val          = 0;
     int i;
-    int clockEdgeCount = 2 * neededBits / mode;
+    const int sampleCount = neededBits / mode;
+    const int clockEdgeCount = (dtr ? sampleCount : (2 * sampleCount)) +
+                               (sampleBetweenEdges ? 1 : 0);
 
-    CacheClock(clockEdgeCount + 1, mCommandStart);
+    CacheClock(clockEdgeCount + 2, mCommandStart);
+
+    if (!mCachedClockCount)
+    {
+        return -1;
+    }
 
     // Start time of first clock edge (rising or falling)
     start = mCachedClocks[0] >> 1;
 
-    int frameEndEdgeIndex = GetFrameEndEdgeIndex(mCachedClocks, clockEdgeCount);
+    const int firstSampleEdge = (mCachedClocks[0] & 1) ? 0 : 1;
+    const int lastSampleEdgeIndex = dtr ? firstSampleEdge + sampleCount - 1 : 0;
+    const int frameEndEdgeIndex = dtr ? lastSampleEdgeIndex + (sampleBetweenEdges ? 1 : 0)
+                                      : GetFrameEndEdgeIndex(mCachedClocks, clockEdgeCount);
+    const bool endsAtChipSelect = sampleBetweenEdges && mChipSelect &&
+                                  (mCachedClockCount > lastSampleEdgeIndex) &&
+                                  ((mCachedClocks[lastSampleEdgeIndex] >> 1) < mCommandEnd) &&
+                                  ((mCachedClockCount <= frameEndEdgeIndex) ||
+                                   ((mCachedClocks[frameEndEdgeIndex] >> 1) > mCommandEnd));
 
     // Not enough clocks to form a byte, and those clocks are in active CS?
-    if (mCachedClockCount <= frameEndEdgeIndex || (mCachedClocks[frameEndEdgeIndex] >> 1) > mCommandEnd)
+    if (!endsAtChipSelect &&
+        ((mCachedClockCount <= frameEndEdgeIndex) || ((mCachedClocks[frameEndEdgeIndex] >> 1) > mCommandEnd)))
     {
         if (mCachedClockCount)
         {
@@ -650,21 +673,29 @@ int SpiFlashAnalyzer::ExtractBits(U64 &start, U64 &end, U32 &val, U8 neededBits)
         return -1;
     }
 
-    // Let i point to rising edge time in table
-    i = (mCachedClocks[0] & 1) ? 0 : 1;
+    // STR samples once per cycle; DTR samples on each edge or between successive
+    // edges for device-driven output data.
+    i = firstSampleEdge;
 
     while (bitCount < neededBits)
     {
-        AdvanceDataToAbsPosition(mCachedClocks[i] >> 1);
-        mResults->AddMarker(mCachedClocks[i] >> 1, AnalyzerResults::UpArrow, mSettings->mClock);
-        AddSampleMarkers(mCachedClocks[i] >> 1, mode, mDirIn);
+        U64 sample = mCachedClocks[i] >> 1;
+        if (sampleBetweenEdges)
+        {
+            const U64 intervalEnd = (endsAtChipSelect && (i == lastSampleEdgeIndex))
+                                        ? mCommandEnd : (mCachedClocks[i + 1] >> 1);
+            sample += (intervalEnd - sample) / 2;
+        }
+        AdvanceDataToAbsPosition(sample);
+        mResults->AddMarker(sample, AnalyzerResults::UpArrow, mSettings->mClock);
+        AddSampleMarkers(sample, mode, mDirIn);
         val <<= mode;
         val |= GetBits(mode, mDirIn);
         bitCount += mode;
-        i += 2;
+        i += dtr ? 1 : 2;
     }
-    end = mCachedClocks[frameEndEdgeIndex] >> 1;
-    CacheDropOlderClocks(end + 1);
+    end = endsAtChipSelect ? mCommandEnd : (mCachedClocks[frameEndEdgeIndex] >> 1);
+    CacheDropOlderClocks(end + ((sampleBetweenEdges && !endsAtChipSelect) ? 0 : 1));
 
     return 0;
 }
@@ -728,6 +759,11 @@ void SpiFlashAnalyzer::AnalyzeCommandBits()
     U64 start;
     U64 end;
     U8 m;
+    const bool resetPending = mResetEnabled;
+    const CmdSet* dummyCmdSet = spiFlash.GetCommandSet(mSettings->mManufacturer);
+    const bool micronDtr = mSettings->mManufacturer == SPI_FLASH_CMDSET_MICRON &&
+                           mDummyState.mDtrEnabled;
+    uint8_t dtrPhases = 0;
 
     union
     {
@@ -781,6 +817,20 @@ void SpiFlashAnalyzer::AnalyzeCommandBits()
 
         if (cmd.code > SPI_FLASH_INVALID_CMD)
         {
+            dtrPhases = cmd.data->mDtrPhaseMask;
+            if (micronDtr)
+            {
+                dtrPhases |= DTR_PHASE_ADDRESS | DTR_PHASE_DUMMY | DTR_PHASE_DATA;
+            }
+
+            if (mSettings->mManufacturer == SPI_FLASH_CMDSET_MICROCHIP)
+            {
+                mResetEnabled = cmd.data->mCode == SPI_FLASH_CMD_RESET_ENABLE;
+            }
+            else if (mSettings->mManufacturer == SPI_FLASH_CMDSET_MICRON)
+            {
+                mResetEnabled = cmd.data->mCode == SPI_FLASH_CMD_RESET_ENABLE;
+            }
             UpdateBusMode((BusMode)cmd.data->mAddrMode);
 
             if (cmd.data->mAddressBits)
@@ -790,7 +840,8 @@ void SpiFlashAnalyzer::AnalyzeCommandBits()
 
                 addr = 0;
 
-                if (ExtractBits(start, end, addr, addressLength) < 0)
+                if (ExtractBits(start, end, addr, addressLength,
+                                (dtrPhases & DTR_PHASE_ADDRESS) != 0) < 0)
                 {
                     break;
                 }
@@ -800,42 +851,59 @@ void SpiFlashAnalyzer::AnalyzeCommandBits()
                 cmdExtra = U64(addr) << 24;
             }
 
-            if (cmd.data->mContinuousRead)
+            if (cmd.data->mContinuousRead || cmd.data->mModeByteOnly)
             {
-                if (ExtractBits(start, end, val, 8) < 0)
+                if (ExtractBits(start, end, val, 8,
+                                (dtrPhases & DTR_PHASE_DUMMY) != 0) < 0)
                 {
                     break;
                 }
 
                 m = U8(val);
 
-                const bool validMode = cmd.data->mContinuousReadModeMask
-                                           ? ((m & cmd.data->mContinuousReadModeMask) ==
-                                              cmd.data->mContinuousReadModeValue)
-                                           : ((m & 0x30) == 0x20);
-                mContinuousReadCmd = validMode ? cmd.data : nullptr;
+                if (cmd.data->mModeByteOnly)
+                {
+                    mContinuousReadCmd = nullptr;
+                    if ((mSettings->mManufacturer == SPI_FLASH_CMDSET_GIGADEVICE) && ((m & 0x30) == 0x20))
+                    {
+                        mResults->AddMarker(start, AnalyzerResults::ErrorSquare, mSettings->mClock);
+                    }
+                }
+                else
+                {
+                    const bool validMode = cmd.data->mContinuousReadModeMask
+                                               ? ((m & cmd.data->mContinuousReadModeMask) == cmd.data->mContinuousReadModeValue)
+                                               : ((m & 0x30) == 0x20);
+                    mContinuousReadCmd = validMode ? cmd.data : nullptr;
+                }
                 AddFrame(start, end, val, 0, FT_M, 0);
             }
 
             U64 dummyStart    = 0;
             U64 dummyEnd      = 0;
             U32 dummyBitCount = 0;
+            const U8 dummyCount = dummyCmdSet
+                                      ? dummyCmdSet->GetDummyCount(*cmd.data, mCurrentBusMode, mDefaultBusMode, mDummyState)
+                                      : cmd.data->mDummyCount;
 
-            if (cmd.data->mDummyBytes)
+            if (cmd.data->mDummyMode == DUMMY_MODE_BYTES)
             {
-                dummyBitCount = U32(cmd.data->mDummyCount) * 8u;
-                if (ExtractBits(dummyStart, dummyEnd, val, U8(dummyBitCount)) < 0)
+                dummyBitCount = U32(dummyCount) * 8u;
+            }
+            else if (cmd.data->mDummyMode == DUMMY_MODE_CYCLES)
+            {
+                dummyBitCount = U32(dummyCount) * U32(mCurrentBusMode);
+                if (dtrPhases & DTR_PHASE_DUMMY)
                 {
-                    break;
+                    dummyBitCount *= 2;
                 }
             }
-            else if (cmd.data->mDummyCycles)
+
+            if (dummyBitCount &&
+                ExtractBits(dummyStart, dummyEnd, val, U8(dummyBitCount),
+                            (dtrPhases & DTR_PHASE_DUMMY) != 0) < 0)
             {
-                dummyBitCount = U32(cmd.data->mDummyCount) * U32(mCurrentBusMode);
-                if (ExtractBits(dummyStart, dummyEnd, val, U8(dummyBitCount)) < 0)
-                {
-                    break;
-                }
+                break;
             }
 
             // Dummy cycles or byte found
@@ -854,7 +922,8 @@ void SpiFlashAnalyzer::AnalyzeCommandBits()
             case KIND_OTHER:
                 if (cmd.data->mCmdOp == OP_WRITE)
                 {
-                    while (ExtractBits(start, end, val, 8) >= 0)
+                    while (ExtractBits(start, end, val, 8,
+                                       (dtrPhases & DTR_PHASE_DATA) != 0) >= 0)
                     {
                         // Pack the per-command byte offset into mData1
                         U64 packed = (U64(mInOutOffset) << 8) | U64(val);
@@ -866,12 +935,18 @@ void SpiFlashAnalyzer::AnalyzeCommandBits()
                 else if (cmd.data->mCmdOp == OP_READ)
                 {
                     mDirIn = true;
-                    while (ExtractBits(start, end, val, 8) >= 0)
+                    const bool dtrOutput = (dtrPhases & DTR_PHASE_DATA) != 0;
+                    const bool sampleBetweenEdges = dtrOutput;
+                    while (ExtractBits(start, end, val, 8, dtrOutput, sampleBetweenEdges) >= 0)
                     {
                         // Pack the per-command byte offset into mData1
                         U64 packed = (U64(mInOutOffset) << 8) | U64(val);
                         AddFrame(start, end, 0, packed, FT_IN_BYTE,
-                                 cmd.data->mCode == SPI_FLASH_CMD_READ_JEDEC_ID ? SPI_FLASH_JEDEC_ID_FLAG : 0);
+                                 (cmd.data->mCode == SPI_FLASH_CMD_READ_JEDEC_ID ||
+                                  (mSettings->mManufacturer == SPI_FLASH_CMDSET_MICRON &&
+                                   cmd.data->mCode == SPI_FLASH_CMD_READ_ID))
+                                     ? SPI_FLASH_JEDEC_ID_FLAG
+                                     : 0);
                         cmdExtra++;
                         ++mInOutOffset;
                     }
@@ -880,8 +955,13 @@ void SpiFlashAnalyzer::AnalyzeCommandBits()
             case KIND_REG:
                 if (cmd.data->mCmdOp == OP_WRITE)
                 {
-                    while (ExtractBits(start, end, val, 8) >= 0)
+                    while (ExtractBits(start, end, val, 8,
+                                       (dtrPhases & DTR_PHASE_DATA) != 0) >= 0)
                     {
+                        if (dummyCmdSet)
+                        {
+                            dummyCmdSet->WatchDummyRegister(*cmd.data, cmdExtra, U8(val), mDummyState);
+                        }
                         AddFrame(start,
                                  end,
                                  val,
@@ -894,8 +974,14 @@ void SpiFlashAnalyzer::AnalyzeCommandBits()
                 else if (cmd.data->mCmdOp == OP_READ)
                 {
                     mDirIn = true;
-                    while (ExtractBits(start, end, val, 8) >= 0)
+                    const bool dtrOutput = (dtrPhases & DTR_PHASE_DATA) != 0;
+                    const bool sampleBetweenEdges = dtrOutput;
+                    while (ExtractBits(start, end, val, 8, dtrOutput, sampleBetweenEdges) >= 0)
                     {
+                        if (dummyCmdSet)
+                        {
+                            dummyCmdSet->WatchDummyRegister(*cmd.data, cmdExtra, U8(val), mDummyState);
+                        }
                         AddFrame(start,
                                  end,
                                  reinterpret_cast<U64>(cmd.data->GetRegister(size_t(cmdExtra))),
@@ -913,9 +999,34 @@ void SpiFlashAnalyzer::AnalyzeCommandBits()
             // Commands like Enter QPI or Exit QPI change bus mode
             if (cmd.data->mNewMode)
                 mDefaultBusMode = BusMode(cmd.data->mNewMode);
+
+            if (dummyCmdSet && (cmd.data->mCode == SPI_FLASH_CMD_RESET) && resetPending)
+            {
+                dummyCmdSet->ResetDummyState(mDummyState);
+            }
+
+            if (mSettings->mManufacturer == SPI_FLASH_CMDSET_MICROCHIP)
+            {
+                if ((cmd.data->mCode == SPI_FLASH_CMD_RESET) && resetPending)
+                {
+                    mDefaultBusMode = SINGLE;
+                    mContinuousReadCmd = nullptr;
+                }
+            }
+            else if ((mSettings->mManufacturer == SPI_FLASH_CMDSET_MICRON) &&
+                     (cmd.data->mCode == SPI_FLASH_CMD_RESET) && resetPending)
+            {
+                mDefaultBusMode = BusMode(mSettings->mBusMode);
+                mContinuousReadCmd = nullptr;
+            }
         }
         else if (cmd.code < 0x100)
         {
+            if ((mSettings->mManufacturer == SPI_FLASH_CMDSET_MICROCHIP) ||
+                (mSettings->mManufacturer == SPI_FLASH_CMDSET_MICRON))
+            {
+                mResetEnabled = false;
+            }
             U8 miso, mosi;
             while (ExtractMosiMiso(start, end, mosi, miso) >= 0)
             {

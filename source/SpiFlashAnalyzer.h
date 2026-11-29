@@ -79,8 +79,10 @@ protected: // vars
     // Ending sample, CS deactivated
     U64 mCommandEnd;
     BitState mClockIdleState;
-    // Continues read mode active after CS is activated
+    // When not nullptr, continuous read mode is active after CS is activated
     const SpiCmdData *mContinuousReadCmd;
+    bool mResetEnabled;
+    DummyPhaseState mDummyState;
 
 private:
     void AddFrame(U64 start, U64 end, U64 d1, U64 d2, U8 type, U8 flags);
@@ -101,14 +103,17 @@ private:
     U8 GetBits(BusMode mode, bool dirIn);
     void AddSampleMarkers(U64 sample, BusMode mode, bool dirIn);
     void AddMosiMisoSampleMarkers(U64 sample);
-    int ExtractBits(U64 &start, U64 &end, U32 &val, U8 bitCount);
+    int ExtractBits(U64 &start, U64 &end, U32 &val, U8 bitCount,
+                    bool dtr = false, bool sampleBetweenEdges = false);
     int ExtractMosiMiso(U64 &start, U64 &end, U8 &mosi, U8 &miso);
 
     void CacheClock(int num, U64 limit = 0);
     void CacheDropOlderClocks(U64 limit);
 
     U64 mCachedClocks[SPI_FLASH_CACHED_CLOCKS];
-    U8 mCachedClockCount;
+    U16 mCachedClockCount;
+    // Furthest sample the data-channel cursors have advanced to; prevents rewinding them.
+    U64 mAdvancedAbsPos;
 
     // Tracks byte offset for FT_IN_OUT frames within the current command.
     // Each FT_IN_OUT added will use this offset (starting at zero) and then increment it.
@@ -119,6 +124,7 @@ private:
     // Validity is cleared when NCS asserts.
     // mData is resets to "" when instruction is received and accumulates each byte as a HEX OCTET.
     bool mCommandValid;
+    uint8_t mCommandCode;
     std::string mCommand;
     std::string mCommandName;
     bool mAddressValid;
